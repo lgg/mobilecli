@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"time"
 
 	"github.com/mobile-next/mobilecli/internal/devices"
@@ -294,11 +293,10 @@ func findInstalledAgent(device devices.ControllableDevice) *devices.InstalledApp
 }
 
 // agentMatchesApp reports whether an installed app's bundle id identifies the agent.
-// On iOS the runner bundle id can carry a signing/team prefix when re-signed, so a
-// suffix match is used; other platforms require an exact match.
+// iOS accepts supported signing/team ID variants; other platforms require an exact match.
 func agentMatchesApp(platform, installedPackage, agentPackage string) bool {
 	if platform == devices.PlatformIOS {
-		return strings.HasSuffix(installedPackage, agentPackage)
+		return devices.MatchesIOSAgentBundleID(installedPackage, agentPackage)
 	}
 	return installedPackage == agentPackage
 }

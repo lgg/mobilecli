@@ -645,3 +645,12 @@ Be sure to <a href="https://mobilenext.ai/join-slack?utm_source=github&utm_mediu
 
 To learn more about <a href="https://mobilenext.ai/?utm_source=github&utm_medium=readme&utm_campaign=mobilecli&utm_content=part-of-mobile-next">Mobile Next</a> and what we're building.
 
+
+### Manually re-signed iOS DeviceKit runners
+
+Agent discovery accepts the original runner bundle identifier, a signing prefix,
+or a ten-character Apple team ID appended by AltStore. For an otherwise
+renamed runner, set `MOBILECLI_IOS_AGENT_BUNDLE_ID` to its exact installed
+bundle identifier before starting the CLI daemon. Restart an existing daemon
+when changing this setting. This only changes discovery; signing and XCTest
+launch must still be valid on the device.

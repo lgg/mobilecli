@@ -39,8 +39,22 @@ func TestSimulatorDoesNotNeedAProvisioningProfile(t *testing.T) {
 	assert.NoError(t, requireProvisioningProfile(simulator, ""))
 }
 
-func TestAgentMatchesAppUsesSuffixOnIOSOnly(t *testing.T) {
+func TestAgentMatchesAppSigningVariants(t *testing.T) {
+	t.Setenv("MOBILECLI_IOS_AGENT_BUNDLE_ID", "")
+	assert.True(t, agentMatchesApp("ios", iosRunnerBundleID, iosRunnerBundleID))
 	assert.True(t, agentMatchesApp("ios", "TEAM123.com.mobilenext.devicekit-iosUITests.xctrunner", iosRunnerBundleID))
+	assert.True(t, agentMatchesApp("ios", iosRunnerBundleID+".ABC123DE45", iosRunnerBundleID))
+	assert.False(t, agentMatchesApp("ios", iosRunnerBundleID+".invalid", iosRunnerBundleID))
+	assert.False(t, agentMatchesApp("ios", iosRunnerBundleID+".ABC123DE45.extra", iosRunnerBundleID))
+	assert.False(t, agentMatchesApp("ios", "unrelated"+iosRunnerBundleID, iosRunnerBundleID))
 	assert.False(t, agentMatchesApp("android", "x.com.example.app", "com.example.app"))
+	assert.True(t, agentMatchesApp("android", "com.example.app", "com.example.app"))
+}
+
+func TestAgentMatchesAppExplicitIOSOverride(t *testing.T) {
+	t.Setenv("MOBILECLI_IOS_AGENT_BUNDLE_ID", "com.example.runner")
+	assert.True(t, agentMatchesApp("ios", "com.example.runner", iosRunnerBundleID))
+	assert.False(t, agentMatchesApp("ios", iosRunnerBundleID, iosRunnerBundleID))
+	assert.False(t, agentMatchesApp("android", "com.example.runner", "com.example.app"))
 	assert.True(t, agentMatchesApp("android", "com.example.app", "com.example.app"))
 }
