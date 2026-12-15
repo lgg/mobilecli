@@ -914,6 +914,7 @@ type ScreenRecordParams struct {
 	DeviceID  string `json:"deviceId"`
 	Output    string `json:"output"`
 	TimeLimit int    `json:"timeLimit"`
+	FPS       int    `json:"fps,omitempty"`
 	// RecordingID names the recording for a later stop; generated when empty
 	RecordingID string `json:"recordingId,omitempty"`
 }

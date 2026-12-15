@@ -141,6 +141,7 @@ func streamScreenRecord(ctx context.Context, params json.RawMessage, notify func
 		DeviceID:   targetDevice.ID(),
 		OutputPath: outputPath,
 		TimeLimit:  req.TimeLimit,
+		FPS:        req.FPS,
 		Silent:     req.Silent,
 		StopChan:   ctx.Done(), // client disconnect (Ctrl-C) stops and finalizes the recording
 		Progress:   &messageNotifier{notify: notify},

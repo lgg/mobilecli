@@ -21,6 +21,7 @@ type ScreenRecordRequest struct {
 	DeviceID   string
 	OutputPath string
 	TimeLimit  int             // max recording duration in seconds, 0 = no limit
+	FPS        int             // target FPS for the iOS MJPEG fallback; 0 = default
 	StopChan   <-chan struct{} // when non-nil, stops recording when closed (server mode; such callers also set Silent or Progress, since there is no terminal)
 	Ready      chan<- error    // optional (server mode): signaled once, with nil once recording is confirmed live or with an error if it failed to start
 	Silent     bool
@@ -42,10 +43,12 @@ func (req ScreenRecordRequest) signalReady(err error) {
 
 // ScreenRecordResponse contains the result of a screen recording
 type ScreenRecordResponse struct {
-	Output     string `json:"output"`
-	FrameCount int    `json:"frameCount"`
-	Duration   string `json:"duration"`
-	EndReason  string `json:"endReason,omitempty"` // "size_limit" when the recording hit the size safety stop, "stream_ended" when the device stream stopped first
+	Output       string  `json:"output"`
+	FrameCount   int     `json:"frameCount"`
+	Duration     string  `json:"duration"`
+	SourceFrames int     `json:"sourceFrames,omitempty"` // MJPEG frames received during recording
+	SourceFPS    float64 `json:"sourceFPS,omitempty"`    // measured MJPEG frame arrival rate
+	EndReason    string  `json:"endReason,omitempty"`    // "size_limit" when the recording hit the size safety stop, "stream_ended" when the device stream stopped first
 }
 
 // MaxScreenRecordTimeLimit is the longest time limit, in seconds, a recording
@@ -84,6 +87,12 @@ func ScreenRecordCommand(req ScreenRecordRequest) *CommandResponse {
 		return NewErrorResponse(err)
 	}
 
+	if req.FPS < 0 || req.FPS > 60 {
+		err := fmt.Errorf("recording fps must be between 1 and 60, or 0 for default")
+		req.signalReady(err)
+		return NewErrorResponse(err)
+	}
+
 	targetDevice, err := FindDeviceOrAutoSelect(req.DeviceID)
 	if err != nil {
 		req.signalReady(err)
@@ -103,6 +112,14 @@ func ScreenRecordCommand(req ScreenRecordRequest) *CommandResponse {
 
 	progress := newScreenRecordProgress(req)
 
+	if req.FPS != 0 {
+		if _, ok := targetDevice.(*devices.IOSDevice); !ok {
+			err := fmt.Errorf("recording fps is supported only by the physical iOS MJPEG fallback")
+			req.signalReady(err)
+			return NewErrorResponse(err)
+		}
+	}
+
 	// remote devices use RPC, local devices use native tools or avc capture
 	if dev, ok := targetDevice.(*devices.RemoteDevice); ok {
 		cb := &devices.ScreenRecordCallbacks{
@@ -119,13 +136,18 @@ func ScreenRecordCommand(req ScreenRecordRequest) *CommandResponse {
 	}
 
 	if dev, ok := targetDevice.(*devices.IOSDevice); ok {
-		url, fallback, err := dev.ScreenRecordMJPEGURL()
+		url, fallback, err := dev.ScreenRecordMJPEGURL(mjpegFPS(req.FPS))
 		if err != nil {
 			req.signalReady(err)
 			return NewErrorResponse(err)
 		}
 		if fallback {
 			return screenRecordMJPEG(dev.ID(), url, req, progress)
+		}
+		if req.FPS != 0 {
+			err := fmt.Errorf("recording fps is supported only by the iOS MJPEG fallback")
+			req.signalReady(err)
+			return NewErrorResponse(err)
 		}
 	}
 

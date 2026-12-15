@@ -14,10 +14,19 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"sync/atomic"
 	"time"
 )
 
-const mjpegRecordingFPS = 10
+const defaultMJPEGRecordingFPS = 10
+
+func mjpegFPS(fps int) int {
+	if fps == 0 {
+		return defaultMJPEGRecordingFPS
+	}
+	return fps
+}
+
 const maxMJPEGFrame = 8 << 20
 
 func recordingFFmpeg() (string, error) {
@@ -40,7 +49,7 @@ func recordingFFmpeg() (string, error) {
 
 // readMJPEGFrames keeps only the newest complete JPEG. Cancellation closes
 // the HTTP body even if the device has stopped sending frames.
-func readMJPEGFrames(ctx context.Context, url string, frames chan []byte) error {
+func readMJPEGFrames(ctx context.Context, url string, frames chan []byte, received *atomic.Int64) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return err
@@ -73,6 +82,7 @@ func readMJPEGFrames(ctx context.Context, url string, frames chan []byte) error 
 		if len(frame) < 4 || frame[0] != 0xff || frame[1] != 0xd8 {
 			return fmt.Errorf("invalid JPEG frame")
 		}
+		received.Add(1)
 		select {
 		case frames <- frame:
 		default:
@@ -113,11 +123,16 @@ func screenRecordMJPEG(deviceID, url string, req ScreenRecordRequest, progress *
 // phone is momentarily slow so the timeline tracks elapsed wall time.
 func recordMJPEGWithFFmpeg(ffmpeg, url string, req ScreenRecordRequest, progress *screenRecordProgress) (ScreenRecordResponse, error) {
 	var result ScreenRecordResponse
+	fps := mjpegFPS(req.FPS)
+	if fps < 1 || fps > 60 {
+		return result, fmt.Errorf("invalid MJPEG recording fps: %d", fps)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	frames := make(chan []byte, 1)
 	streamDone := make(chan error, 1)
-	go func() { streamDone <- readMJPEGFrames(ctx, url, frames) }()
+	var received atomic.Int64
+	go func() { streamDone <- readMJPEGFrames(ctx, url, frames, &received) }()
 
 	startup := time.NewTimer(10 * time.Second)
 	defer startup.Stop()
@@ -154,9 +169,9 @@ func recordMJPEGWithFFmpeg(ffmpeg, url string, req ScreenRecordRequest, progress
 	// A fixed canvas also keeps the MP4 valid if the phone rotates.
 	filter := fmt.Sprintf("scale=%d:%d:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=%d:%d:(ow-iw)/2:(oh-ih)/2,setsar=1", w, h, w, h)
 	cmd := exec.Command(ffmpeg, "-hide_banner", "-loglevel", "error", "-nostats",
-		"-f", "image2pipe", "-framerate", strconv.Itoa(mjpegRecordingFPS), "-vcodec", "mjpeg", "-i", "pipe:0",
-		"-an", "-vf", filter, "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency",
-		"-threads", "2", "-crf", "22", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-y", tmp)
+		"-f", "image2pipe", "-framerate", strconv.Itoa(fps), "-vcodec", "mjpeg", "-i", "pipe:0",
+		"-an", "-filter_threads", "2", "-vf", filter, "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency",
+		"-threads", "4", "-crf", "22", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-y", tmp)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	pipe, err := cmd.StdinPipe()
@@ -170,28 +185,71 @@ func recordMJPEGWithFFmpeg(ffmpeg, url string, req ScreenRecordRequest, progress
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
 	waited := false
+	queue := make(chan []byte, fps*3)
+	queueClosed := false
+	closeQueue := func() {
+		if !queueClosed {
+			close(queue)
+			queueClosed = true
+		}
+	}
+	var queuedBytes atomic.Int64
+	writeDone := make(chan error, 1)
+	go func() {
+		defer pipe.Close()
+		for frame := range queue {
+			if _, err := pipe.Write(frame); err != nil {
+				writeDone <- err
+				return
+			}
+			queuedBytes.Add(-int64(len(frame)))
+		}
+		writeDone <- nil
+	}()
 	defer func() {
-		_ = pipe.Close()
+		closeQueue()
 		if !waited {
 			_ = cmd.Process.Kill()
 			<-done
 		}
 	}()
-	if _, err := pipe.Write(current); err != nil {
-		return result, fmt.Errorf("starting FFmpeg: %w", err)
+
+	// Bound the encoder backlog; capturing must never block on a slow encoder.
+	// Keep the most recent source frame for each output tick, including repeats.
+	count := 0
+	enqueue := func(target int) bool {
+		for count < target {
+			if queuedBytes.Load()+int64(len(current)) > 64<<20 {
+				return false
+			}
+			queuedBytes.Add(int64(len(current)))
+			select {
+			case queue <- current:
+				count++
+			default:
+				queuedBytes.Add(-int64(len(current)))
+				return false
+			}
+		}
+		return true
 	}
-	count := 1
+	if !enqueue(1) {
+		return result, fmt.Errorf("starting FFmpeg: encoder queue is full")
+	}
 	start := time.Now()
+	initialReceived := received.Load()
 	lastFrame := start
 	progress.started()
 	progress.startTicker()
 	defer progress.stopTicker()
 	req.signalReady(nil)
-	tick := time.NewTicker(time.Second / mjpegRecordingFPS)
+	tick := time.NewTicker(time.Second / time.Duration(fps))
 	defer tick.Stop()
 	var limit <-chan time.Time
+	var deadline time.Time
 	if req.TimeLimit > 0 {
-		timer := time.NewTimer(time.Duration(req.TimeLimit) * time.Second)
+		deadline = start.Add(time.Duration(req.TimeLimit) * time.Second)
+		timer := time.NewTimer(time.Until(deadline))
 		defer timer.Stop()
 		limit = timer.C
 	}
@@ -206,31 +264,48 @@ capture:
 		case frame := <-frames:
 			current = frame
 			lastFrame = time.Now()
-		case err := <-streamDone:
-			if err != nil {
-				endReason = "stream_ended"
-			}
+		case <-streamDone:
+			endReason = "stream_ended"
 			break capture
 		case err := <-done:
 			waited = true
 			return result, fmt.Errorf("FFmpeg exited before capture stopped: %v: %s", err, stderr.String())
+		case err := <-writeDone:
+			return result, fmt.Errorf("writing frame to FFmpeg: %v", err)
 		case now := <-tick.C:
 			if now.Sub(lastFrame) > 5*time.Second {
 				endReason = "stream_ended"
 				break capture
 			}
-			target := int(now.Sub(start)*mjpegRecordingFPS/time.Second) + 1
-			for count < target {
-				if _, err := pipe.Write(current); err != nil {
-					return result, fmt.Errorf("writing frame to FFmpeg: %w", err)
-				}
-				count++
+			if !deadline.IsZero() && !now.Before(deadline) {
+				break capture
+			}
+			target := int(now.Sub(start)*time.Duration(fps)/time.Second) + 1
+			if req.TimeLimit > 0 {
+				target = min(target, req.TimeLimit*fps)
+			}
+			if !enqueue(target) {
+				endReason = "encoder_overload"
+				break capture
 			}
 		}
 	}
+	sourceElapsed := time.Since(start)
+	elapsed := sourceElapsed
+	sourceFrames := received.Load() - initialReceived
 	cancel()
+	if !deadline.IsZero() && elapsed > deadline.Sub(start) {
+		elapsed = deadline.Sub(start)
+	}
+	if endReason == "" {
+		// Complete the final interval, even if stop arrived between frame ticks.
+		target := int((elapsed*time.Duration(fps) + time.Second - 1) / time.Second)
+		if !enqueue(target) {
+			endReason = "encoder_overload"
+		}
+	}
 	progress.recordingEnded()
-	_ = pipe.Close()
+	closeQueue()
 	select {
 	case err = <-done:
 		waited = true
@@ -243,12 +318,15 @@ capture:
 	if err != nil {
 		return result, fmt.Errorf("FFmpeg failed: %w: %s", err, stderr.String())
 	}
+	if writeErr := <-writeDone; writeErr != nil {
+		return result, fmt.Errorf("writing frame to FFmpeg: %w", writeErr)
+	}
 	if info, err := os.Stat(tmp); err != nil || info.Size() == 0 {
 		return result, fmt.Errorf("FFmpeg produced no MP4")
 	}
 	if err := os.Rename(tmp, req.OutputPath); err != nil {
 		return result, fmt.Errorf("save MP4: %w", err)
 	}
-	duration := (time.Duration(count) * time.Second / mjpegRecordingFPS).Round(time.Millisecond)
-	return ScreenRecordResponse{Output: req.OutputPath, FrameCount: count, Duration: duration.String(), EndReason: endReason}, nil
+	duration := (time.Duration(count) * time.Second / time.Duration(fps)).Round(time.Millisecond)
+	return ScreenRecordResponse{Output: req.OutputPath, FrameCount: count, Duration: duration.String(), SourceFrames: int(sourceFrames), SourceFPS: float64(sourceFrames) / sourceElapsed.Seconds(), EndReason: endReason}, nil
 }

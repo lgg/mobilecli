@@ -24,5 +24,6 @@ type ScreenRecordStreamRequest struct {
 	DeviceID   string `json:"deviceId"`
 	OutputPath string `json:"output"`
 	TimeLimit  int    `json:"timeLimit,omitempty"`
+	FPS        int    `json:"fps,omitempty"`
 	Silent     bool   `json:"silent,omitempty"`
 }

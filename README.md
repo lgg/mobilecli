@@ -656,4 +656,4 @@ To learn more about <a href="https://mobilenext.ai/?utm_source=github&utm_medium
 
 ### iOS screen recording without the broadcast app
 
-On physical iOS devices without the DeviceKit H.264 broadcast app, `screenrecord` can encode the existing DeviceKit MJPEG stream to H.264 MP4 on the host. Install FFmpeg with libx264 on PATH, or place its executable next to MobileCLI. The fallback records video only at 10 fps; it does not require another iOS application. When the broadcast app is installed, the usual AVC path remains unchanged.
+On physical iOS devices without the DeviceKit H.264 broadcast app, `screenrecord` can encode the existing DeviceKit MJPEG stream to H.264 MP4 on the host. Install FFmpeg with libx264 on PATH, or place its executable next to MobileCLI. The fallback records video only, defaults to 10 fps, and accepts `--fps` from 1 to 60; it does not require another iOS application. When the broadcast app is installed, the usual AVC path remains unchanged.

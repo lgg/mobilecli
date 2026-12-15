@@ -11,6 +11,7 @@ import (
 var (
 	screenrecordOutput    string
 	screenrecordTimeLimit int
+	screenrecordFPS       int
 	screenrecordSilent    bool
 )
 
@@ -30,6 +31,7 @@ var screenrecordCmd = &cobra.Command{
 			DeviceID:   deviceId,
 			OutputPath: outputPath,
 			TimeLimit:  screenrecordTimeLimit,
+			FPS:        screenrecordFPS,
 			Silent:     screenrecordSilent,
 		})
 		if err != nil {
@@ -57,5 +59,6 @@ func init() {
 
 	screenrecordCmd.Flags().StringVarP(&screenrecordOutput, "output", "o", "", "Output MP4 file path (default: screenrecord-<device>-<timestamp>.mp4 in the current directory)")
 	screenrecordCmd.Flags().IntVar(&screenrecordTimeLimit, "time-limit", 0, "Max recording duration in seconds (0 = no limit)")
+	screenrecordCmd.Flags().IntVar(&screenrecordFPS, "fps", 0, "Target frame rate for iOS MJPEG recording (1-60, 0 = default)")
 	screenrecordCmd.Flags().BoolVar(&screenrecordSilent, "silent", false, "Suppress progress output")
 }

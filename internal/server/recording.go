@@ -253,6 +253,7 @@ func (rm *recordingManager) start(p ScreenRecordParams) (ScreenRecordStartResult
 		DeviceID:   deviceID,
 		OutputPath: p.Output,
 		TimeLimit:  p.TimeLimit,
+		FPS:        p.FPS,
 		StopChan:   session.StopChan,
 		Ready:      session.Ready,
 		Silent:     true,
