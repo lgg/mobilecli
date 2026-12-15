@@ -118,6 +118,17 @@ func ScreenRecordCommand(req ScreenRecordRequest) *CommandResponse {
 		}, req, progress)
 	}
 
+	if dev, ok := targetDevice.(*devices.IOSDevice); ok {
+		url, fallback, err := dev.ScreenRecordMJPEGURL()
+		if err != nil {
+			req.signalReady(err)
+			return NewErrorResponse(err)
+		}
+		if fallback {
+			return screenRecordMJPEG(dev.ID(), url, req, progress)
+		}
+	}
+
 	switch {
 	case recordsFromSharedStream(targetDevice.Platform(), targetDevice.DeviceType()):
 		// screenRecordAvc signals req.Ready itself once the stream is live (on
