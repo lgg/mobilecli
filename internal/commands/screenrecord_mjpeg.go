@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-const defaultMJPEGRecordingFPS = 10
+const defaultMJPEGRecordingFPS = 30
 
 func mjpegFPS(fps int) int {
 	if fps == 0 {
