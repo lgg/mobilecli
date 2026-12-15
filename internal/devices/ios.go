@@ -543,7 +543,7 @@ func (d *IOSDevice) findInstalledAgentBundleID() (string, error) {
 	}
 
 	for _, app := range apps {
-		if MatchesIOSAgentBundleID(app.PackageName, agentRunnerBundleID) {
+		if MatchesIOSAgentBundleID(DeviceTypeReal, app.PackageName, agentRunnerBundleID) {
 			utils.Verbose("agent is installed, launching it")
 			return app.PackageName, nil
 		}

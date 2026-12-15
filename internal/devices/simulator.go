@@ -333,7 +333,7 @@ func (s SimulatorDevice) TerminateApp(bundleID string) error {
 		return terminateErrorForMissingProcess(bundleID, installed)
 	}
 
-	if strings.HasSuffix(bundleID, agentRunnerBundleID) {
+	if MatchesIOSAgentBundleID(DeviceTypeSimulator, bundleID, agentRunnerBundleID) {
 		homeDir, err := os.UserHomeDir()
 		if err != nil {
 			utils.Verbose("Failed to locate DeviceKit agent startup diagnostics: %v", err)
@@ -433,8 +433,7 @@ func (s SimulatorDevice) WaitUntilAppExists(bundleID string) error {
 }
 
 // findInstalledAgentBundleID returns the bundle id of the installed agent, or an
-// empty string if it is not installed. The runner bundle id can carry a
-// signing/team prefix, so it is matched on suffix rather than exact equality.
+// empty string if it is not installed.
 func (s SimulatorDevice) findInstalledAgentBundleID() (string, error) {
 	installedApps, err := s.ListInstalledApps()
 	if err != nil {
@@ -442,7 +441,7 @@ func (s SimulatorDevice) findInstalledAgentBundleID() (string, error) {
 	}
 
 	for bundleID := range installedApps {
-		if strings.HasSuffix(bundleID, agentRunnerBundleID) {
+		if MatchesIOSAgentBundleID(DeviceTypeSimulator, bundleID, agentRunnerBundleID) {
 			return bundleID, nil
 		}
 	}
@@ -962,7 +961,7 @@ func listAllProcesses() ([]ProcessInfo, error) {
 	return parsePsOutput(string(output)), nil
 }
 
-func findDeviceKitProcessForDevice(deviceUDID string) (int, string, error) {
+func findDeviceKitProcessForDevice(deviceUDID, bundlePath string) (int, string, error) {
 	processes, err := listAllProcesses()
 	if err != nil {
 		return 0, "", err
@@ -971,12 +970,21 @@ func findDeviceKitProcessForDevice(deviceUDID string) (int, string, error) {
 	devicePath := fmt.Sprintf("/Library/Developer/CoreSimulator/Devices/%s", deviceUDID)
 
 	for _, proc := range processes {
-		if strings.Contains(proc.Command, devicePath) && strings.Contains(proc.Command, "devicekit-iosUITests-Runner") {
+		if matchesDeviceKitProcess(proc.Command, devicePath, bundlePath) {
 			return proc.PID, proc.Command, nil
 		}
 	}
 
 	return 0, "", fmt.Errorf("agent process not found for device %s", deviceUDID)
+}
+
+// Match an explicitly selected bundle by its installed path rather than reusing
+// another runner with the same executable name on the same simulator.
+func matchesDeviceKitProcess(command, devicePath, bundlePath string) bool {
+	if bundlePath != "" {
+		return strings.HasPrefix(command, bundlePath+"/")
+	}
+	return strings.Contains(command, devicePath) && strings.Contains(command, "devicekit-iosUITests-Runner")
 }
 
 func extractEnvValue(output, envVar string) (string, error) {
@@ -1010,7 +1018,18 @@ func extractEnvValue(output, envVar string) (string, error) {
 }
 
 func (s *SimulatorDevice) getDeviceKitEnvPort(envVar string) (int, error) {
-	pid, processInfo, err := findDeviceKitProcessForDevice(s.UDID)
+	var bundlePath string
+	if override := IOSAgentBundleIDOverride(DeviceTypeSimulator); override != "" {
+		output, err := runSimctl("get_app_container", s.UDID, override, "app")
+		if err != nil {
+			return 0, err
+		}
+		bundlePath = strings.TrimSpace(string(output))
+		if bundlePath == "" {
+			return 0, fmt.Errorf("empty app container path for agent %s", override)
+		}
+	}
+	pid, processInfo, err := findDeviceKitProcessForDevice(s.UDID, bundlePath)
 	if err != nil {
 		utils.Verbose("Could not find DeviceKit agent process: %v", err)
 		return 0, err

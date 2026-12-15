@@ -615,6 +615,15 @@ mobilecli agent install --device <device-id> \
 
 Wildcard profiles (`TEAMID.*`) keep the agent's default bundle ID. Explicit App ID profiles (e.g. Xcode-managed) are supported too: the agent is renamed to the profile's bundle ID, which must end with `com.mobilenext.devicekit-iosUITests.xctrunner`.
 
+### iOS Agent Discovery
+
+The agent is discovered by its original bundle ID, a custom prefix, or an appended Apple team ID. To select an existing agent with a specific bundle ID, use:
+
+- `MOBILECLI_IOS_REAL_AGENT_BUNDLE_ID` — exact bundle ID on physical iOS devices.
+- `MOBILECLI_IOS_SIMULATOR_AGENT_BUNDLE_ID` — exact bundle ID on iOS simulators.
+
+Both variables are optional and independent. Custom identifiers are for manually installed agents.
+
 ## Development 👩‍💻
 
 ### Repository layout
@@ -645,12 +654,3 @@ Be sure to <a href="https://mobilenext.ai/join-slack?utm_source=github&utm_mediu
 
 To learn more about <a href="https://mobilenext.ai/?utm_source=github&utm_medium=readme&utm_campaign=mobilecli&utm_content=part-of-mobile-next">Mobile Next</a> and what we're building.
 
-
-### Manually re-signed iOS DeviceKit runners
-
-Agent discovery accepts the original runner bundle identifier, a signing prefix,
-or a ten-character Apple team ID appended by AltStore. For an otherwise
-renamed runner, set `MOBILECLI_IOS_AGENT_BUNDLE_ID` to its exact installed
-bundle identifier before starting the CLI daemon. Restart an existing daemon
-when changing this setting. This only changes discovery; signing and XCTest
-launch must still be valid on the device.
