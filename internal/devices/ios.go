@@ -535,8 +535,7 @@ func (d *IOSDevice) StartAgent(config StartAgentConfig) error {
 }
 
 // findInstalledAgentBundleID returns the bundle id the agent is installed under.
-// the runner bundle id can carry a signing/team prefix when re-signed, so match
-// on suffix rather than exact equality.
+// Recognize the original runner and supported signing/team ID variants.
 func (d *IOSDevice) findInstalledAgentBundleID() (string, error) {
 	apps, err := d.ListApps(true)
 	if err != nil {
@@ -544,7 +543,7 @@ func (d *IOSDevice) findInstalledAgentBundleID() (string, error) {
 	}
 
 	for _, app := range apps {
-		if strings.HasSuffix(app.PackageName, agentRunnerBundleID) {
+		if MatchesIOSAgentBundleID(DeviceTypeReal, app.PackageName, agentRunnerBundleID) {
 			utils.Verbose("agent is installed, launching it")
 			return app.PackageName, nil
 		}

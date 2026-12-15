@@ -615,6 +615,15 @@ mobilecli agent install --device <device-id> \
 
 Wildcard profiles (`TEAMID.*`) keep the agent's default bundle ID. Explicit App ID profiles (e.g. Xcode-managed) are supported too: the agent is renamed to the profile's bundle ID, which must end with `com.mobilenext.devicekit-iosUITests.xctrunner`.
 
+### iOS Agent Discovery
+
+The agent is discovered by its original bundle ID, a custom prefix, or an appended Apple team ID. To select an existing agent with a specific bundle ID, use:
+
+- `MOBILECLI_IOS_REAL_AGENT_BUNDLE_ID` — exact bundle ID on physical iOS devices.
+- `MOBILECLI_IOS_SIMULATOR_AGENT_BUNDLE_ID` — exact bundle ID on iOS simulators.
+
+Both variables are optional and independent. Custom identifiers are for manually installed agents.
+
 ## Development 👩‍💻
 
 ### Repository layout

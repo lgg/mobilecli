@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"time"
 
 	"github.com/mobile-next/mobilecli/internal/devices"
@@ -110,6 +109,9 @@ func AgentInstallCommand(req AgentInstallRequest) *CommandResponse {
 				return agentStatusResponse("Agent is already installed", agent)
 			}
 
+			if err := validateAgentInstallOverride(device); err != nil {
+				return NewErrorResponse(err)
+			}
 			if err := requireProvisioningProfile(device, req.ProvisioningProfile); err != nil {
 				return NewErrorResponse(err)
 			}
@@ -121,6 +123,9 @@ func AgentInstallCommand(req AgentInstallRequest) *CommandResponse {
 		}
 	}
 
+	if err := validateAgentInstallOverride(device); err != nil {
+		return NewErrorResponse(err)
+	}
 	if err := installAgent(device, req.ProvisioningProfile); err != nil {
 		return NewErrorResponse(err)
 	}
@@ -130,6 +135,15 @@ func AgentInstallCommand(req AgentInstallRequest) *CommandResponse {
 		return NewErrorResponse(fmt.Errorf("agent was installed but could not be found"))
 	}
 	return agentStatusResponse("Agent installed successfully", agent)
+}
+
+// A custom override selects an existing runner; it is not a signing or
+// packaging instruction. Avoid replacing it with a differently named agent.
+func validateAgentInstallOverride(device devices.ControllableDevice) error {
+	if override := devices.IOSAgentBundleIDOverride(device.DeviceType()); override != "" && override != iosRunnerBundleID {
+		return fmt.Errorf("custom agent bundle ID %q requires manual installation", override)
+	}
+	return nil
 }
 
 func installAgent(device devices.ControllableDevice, provisioningProfile string) error {
@@ -286,7 +300,7 @@ func findInstalledAgent(device devices.ControllableDevice) *devices.InstalledApp
 		return nil
 	}
 	for _, app := range apps {
-		if agentMatchesApp(device.Platform(), app.PackageName, agentPackage) {
+		if agentMatchesApp(device.Platform(), device.DeviceType(), app.PackageName, agentPackage) {
 			return &app
 		}
 	}
@@ -294,11 +308,10 @@ func findInstalledAgent(device devices.ControllableDevice) *devices.InstalledApp
 }
 
 // agentMatchesApp reports whether an installed app's bundle id identifies the agent.
-// On iOS the runner bundle id can carry a signing/team prefix when re-signed, so a
-// suffix match is used; other platforms require an exact match.
-func agentMatchesApp(platform, installedPackage, agentPackage string) bool {
+// iOS accepts supported signing/team ID variants; other platforms require an exact match.
+func agentMatchesApp(platform, deviceType, installedPackage, agentPackage string) bool {
 	if platform == devices.PlatformIOS {
-		return strings.HasSuffix(installedPackage, agentPackage)
+		return devices.MatchesIOSAgentBundleID(deviceType, installedPackage, agentPackage)
 	}
 	return installedPackage == agentPackage
 }
